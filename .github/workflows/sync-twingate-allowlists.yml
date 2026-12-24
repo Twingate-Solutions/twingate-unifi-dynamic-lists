@@ -8,39 +8,51 @@ on:
 permissions:
   contents: write
 
-env:
-  TWINGATE_NETWORK: "your-network-name"
-  TWINGATE_REGION: "us1"
-
 jobs:
   build-lists:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Generate Twingate FQDN and IPv4/IPv6 files
+      - name: Generate thorough Twingate FQDN and IPv4/IPv6 files
         run: |
           python3 - << 'EOF'
-          import csv, io, ipaddress, json, re, sys, urllib.request
+          import csv, io, ipaddress, json, os, re, sys, urllib.request
+          from datetime import datetime, timezone
 
           def get_text(url):
-              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                      "Accept-Language": "en-US,en;q=0.9",
+                  },
+              )
               return urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="ignore")
 
-          # 1. Scrape FQDNs from Twingate's outbound allowlist article
-          kb_html = get_text("https://twingate.com")
-          clean_text = re.sub(r"<[^>]+>", " ", kb_html)
-          domain_re = r"\b(?:[a-zA-Z0-9-]+\.)*(?:twingate\.com|pubnubapi\.com|pubnub\.com|pndsn\.com)\b"
-          found = {d.lower() for d in re.findall(domain_re, clean_text)}
+          # 1. Scrape all explicit FQDNs from the full Twingate Help Center article URL
+          kb_url = "https://help.twingate.com/articles/1198271128-allowlist-for-outbound-connections-to-twingate-infrastructure#fqdn-allowlist"
+          raw_page = get_text(kb_url)
+          clean_text = re.sub(r"<[^>]+>", " ", raw_page)
 
-          net = "${{ env.TWINGATE_NETWORK }}".lower()
-          reg = "${{ env.TWINGATE_REGION }}".lower()
-          skip = {"https://twingate.com", "https://twingate.com"}
+          # Capture optional leading *. so wildcard entries can be explicitly discarded
+          token_re = r"(?:\*\.)?\b(?:[a-zA-Z0-9-]+\.)*(?:twingate\.com|pubnubapi\.com|pubnub\.com|pndsn\.com)\b"
+          raw_matches = {m.lower() for m in re.findall(token_re, clean_text)}
 
-          fqdns = sorted((found - skip) | {f"{net}.twingate.com", f"{net}.{reg}.twingate.com"})
+          placeholders = {
+              "https://twingate.com",
+              "https://twingate.com",
+          }
+
+          fqdns = sorted(
+              d for d in raw_matches
+              if "*" not in d and d not in placeholders
+          )
+
           if len(fqdns) < 20:
-              sys.exit("Too few FQDNs extracted; aborting.")
+              sys.exit(f"Too few FQDNs extracted ({len(fqdns)}): {fqdns}; aborting.")
 
           # 2. Scope GCP prefixes to Twingate's 21 documented relay regions
           gcp_scopes = {
@@ -55,7 +67,7 @@ jobs:
           ipv4_nets = [ipaddress.ip_network("167.254.176.0/21")]
           ipv6_nets = []
 
-          gcp_json = json.loads(get_text("https://gstatic.com"))
+          gcp_json = json.loads(get_text("https://www.gstatic.com/ipranges/cloud.json"))
           for entry in gcp_json.get("prefixes", []):
               if entry.get("scope") in gcp_scopes:
                   if "ipv4Prefix" in entry:
@@ -72,26 +84,48 @@ jobs:
               "SG-01": {"Singapore"}, "AU-NSW": {"Sydney"},
           }
 
-          do_csv = get_text("https://digitalocean.com")
+          do_csv = get_text("https://digitalocean.com/geo/google.csv")
           for row in csv.reader(io.StringIO(do_csv)):
               if len(row) >= 4 and row[2] in do_cities and row[3] in do_cities[row[2]]:
                   cidr = ipaddress.ip_network(row[0].strip())
                   (ipv4_nets if cidr.version == 4 else ipv6_nets).append(cidr)
 
-          # Collapse overlapping CIDRs to keep UniFi firewall sets compact
           v4_out = [str(n) for n in ipaddress.collapse_addresses(ipv4_nets)]
           v6_out = [str(n) for n in ipaddress.collapse_addresses(ipv6_nets)]
 
-          with open("twingate-fqdn.txt", "w") as f:
-              f.write("\n".join(fqdns) + "\n")
-          with open("twingate-ipv4.txt", "w") as f:
-              f.write("\n".join(v4_out) + "\n")
-          with open("twingate-ipv6.txt", "w") as f:
-              f.write("\n".join(v6_out) + "\n")
+          import difflib
+          
+          outputs = {"twingate-fqdn.txt": fqdns, "twingate-ipv4.txt": v4_out, "twingate-ipv6.txt": v6_out}
+          diffs = {}
+          
+          for path, items in outputs.items():
+              old = open(path).read().splitlines() if os.path.exists(path) else []
+              open(path, "w").write("\n".join(items) + "\n")
+              delta = [l for l in difflib.unified_diff(old, items, n=0) if l[:1] in "+-" and l[:3] not in ("+++", "---")]
+          if delta:
+              diffs[path] = "\n".join(delta)
 
-          print(f"Wrote {len(fqdns)} FQDNs, {len(v4_out)} IPv4 CIDRs, {len(v6_out)} IPv6 CIDRs.")
+          # 4. Write GitHub Actions Job Summary table
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+              with open(summary_path, "a") as sf:
+                  sf.write(f"### Twingate Allowlist Sync Summary ({ts})\n\n")
+                  sf.write("| Output File | Entry Count | Notes |\n")
+                  sf.write("| :--- | ---: | :--- |\n")
+                  sf.write(f"| `twingate-fqdn.txt` | **{len(fqdns)}** | Explicit FQDNs (wildcards & placeholders excluded) |\n")
+                  sf.write(f"| `twingate-ipv4.txt` | **{len(v4_out)}** | Includes `167.254.176.0/21` + 21 GCP & 11 DO relay regions |\n")
+                  sf.write(f"| `twingate-ipv6.txt` | **{len(v6_out)}** | Collapsed IPv6 CIDRs across 21 GCP & 11 DO relay regions |\n\n")
+                  sf.write("> **Reminder:** IP allowlisting alone is insufficient—pair both IP and FQDN lists in your firewall rules.\n")
+          if summary_path:
+              with open(summary_path, "a") as sf:
+                  if diffs:
+                      for path, patch in diffs.items():
+                          sf.write(f"\n<details><summary>Changes in <code>{path}</code></summary>\n\n```diff\n{patch}\n```\n</details>\n")
+                  else:
+                      sf.write("\nNo upstream changes detected on this run.\n")
           EOF
-
+          
       - name: Commit updated files
         run: |
           git config user.name "github-actions[bot]"
