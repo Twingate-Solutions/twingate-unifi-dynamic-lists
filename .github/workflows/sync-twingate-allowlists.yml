@@ -1,0 +1,103 @@
+name: Sync Twingate UniFi Allowlists
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  TWINGATE_NETWORK: "your-network-name"
+  TWINGATE_REGION: "us1"
+
+jobs:
+  build-lists:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate Twingate FQDN and IPv4/IPv6 files
+        run: |
+          python3 - << 'EOF'
+          import csv, io, ipaddress, json, re, sys, urllib.request
+
+          def get_text(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              return urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="ignore")
+
+          # 1. Scrape FQDNs from Twingate's outbound allowlist article
+          kb_html = get_text("https://twingate.com")
+          clean_text = re.sub(r"<[^>]+>", " ", kb_html)
+          domain_re = r"\b(?:[a-zA-Z0-9-]+\.)*(?:twingate\.com|pubnubapi\.com|pubnub\.com|pndsn\.com)\b"
+          found = {d.lower() for d in re.findall(domain_re, clean_text)}
+
+          net = "${{ env.TWINGATE_NETWORK }}".lower()
+          reg = "${{ env.TWINGATE_REGION }}".lower()
+          skip = {"https://twingate.com", "https://twingate.com"}
+
+          fqdns = sorted((found - skip) | {f"{net}.twingate.com", f"{net}.{reg}.twingate.com"})
+          if len(fqdns) < 20:
+              sys.exit("Too few FQDNs extracted; aborting.")
+
+          # 2. Scope GCP prefixes to Twingate's 21 documented relay regions
+          gcp_scopes = {
+              "us-central1", "us-west2", "us-east5", "us-west1", "us-east1",
+              "northamerica-northeast2", "us-east4", "southamerica-east1",
+              "europe-west4", "europe-north1", "europe-west3", "europe-west2",
+              "europe-west6", "me-west1", "africa-south1", "asia-east2",
+              "asia-south1", "asia-southeast1", "asia-east1", "asia-northeast1",
+              "australia-southeast1",
+          }
+
+          ipv4_nets = [ipaddress.ip_network("167.254.176.0/21")]
+          ipv6_nets = []
+
+          gcp_json = json.loads(get_text("https://gstatic.com"))
+          for entry in gcp_json.get("prefixes", []):
+              if entry.get("scope") in gcp_scopes:
+                  if "ipv4Prefix" in entry:
+                      ipv4_nets.append(ipaddress.ip_network(entry["ipv4Prefix"]))
+                  elif "ipv6Prefix" in entry:
+                      ipv6_nets.append(ipaddress.ip_network(entry["ipv6Prefix"]))
+
+          # 3. Scope DigitalOcean geofeed to Twingate's 11 relay metro codes
+          do_cities = {
+              "US-GA": {"Atlanta"}, "US-VA": {"Ashburn", "Richmond"},
+              "US-NY": {"New York", "Clifton"}, "US-CA": {"San Francisco", "Santa Clara"},
+              "CA-ON": {"Toronto"}, "NL-NH": {"Amsterdam"}, "DE-HE": {"Frankfurt"},
+              "GB-ENG": {"London"}, "IN-KA": {"Bengaluru", "Bangalore"},
+              "SG-01": {"Singapore"}, "AU-NSW": {"Sydney"},
+          }
+
+          do_csv = get_text("https://digitalocean.com")
+          for row in csv.reader(io.StringIO(do_csv)):
+              if len(row) >= 4 and row[2] in do_cities and row[3] in do_cities[row[2]]:
+                  cidr = ipaddress.ip_network(row[0].strip())
+                  (ipv4_nets if cidr.version == 4 else ipv6_nets).append(cidr)
+
+          # Collapse overlapping CIDRs to keep UniFi firewall sets compact
+          v4_out = [str(n) for n in ipaddress.collapse_addresses(ipv4_nets)]
+          v6_out = [str(n) for n in ipaddress.collapse_addresses(ipv6_nets)]
+
+          with open("twingate-fqdn.txt", "w") as f:
+              f.write("\n".join(fqdns) + "\n")
+          with open("twingate-ipv4.txt", "w") as f:
+              f.write("\n".join(v4_out) + "\n")
+          with open("twingate-ipv6.txt", "w") as f:
+              f.write("\n".join(v6_out) + "\n")
+
+          print(f"Wrote {len(fqdns)} FQDNs, {len(v4_out)} IPv4 CIDRs, {len(v6_out)} IPv6 CIDRs.")
+          EOF
+
+      - name: Commit updated files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git add twingate-fqdn.txt twingate-ipv4.txt twingate-ipv6.txt
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update Twingate UniFi allowlists"
+            git push
+          fi
