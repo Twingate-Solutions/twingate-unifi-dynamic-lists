@@ -11,4 +11,5 @@ On your UDM or Cloud Gateway (UniFi Network 8.1+), create three IP/Domain Groups
 - Import `twingate-ipv4.txt` and `twingate-ipv6.txt` into IPv4 Address/Subnet and IPv6 Address/Subnet groups scoped to outbound `TCP 443`, `TCP 30000–31000`, and `UDP 3478` (or `UDP 1–65535`).
 
 ### Raw File URLs
-Once pushed to a public repo (or served via GitHub Pages), you can pull the raw lists directly from `https://githubusercontent.com<user>/<repo>/main/twingate-ipv4.txt` (and the matching `-ipv6.txt` and `-fqdn.txt` paths).
+Once pushed to a public repo (or served via GitHub Pages), you can pull the raw lists directly from `https://githubusercontent.com<user>/<repo>/main/twingate-ipv4.txt`
+(and the matching `-ipv6.txt` and `-fqdn.txt` paths).
