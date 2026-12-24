@@ -1,7 +1,7 @@
 # twingate-unifi-dynamic-lists
 GitHub Actions generated allowlists in .txt format for UniFi Network devices' dynamic lists, to be used with outbound firewall rules.
 
-## How It Maps to Your UniFi UDM-Pro SE
+## How It Maps to Your UniFi UDM or Cloud Gateway
 ### Region Mapping
 The script translates all 21 Google Cloud locations (across North/South America, Europe, Middle East, Africa, Asia, and Australia) and 11 DigitalOcean cities from the Twingate Relay Cluster list into their corresponding scope identifiers and geofeed metro codes, then collapses adjacent CIDR blocks with Python's `ipaddress.collapse_addresses()` to reduce rule table bloat.
 
