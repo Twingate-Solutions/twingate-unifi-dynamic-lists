@@ -41,16 +41,16 @@ To restrict Twingate outbound traffic on a [UniFi Cloud Gateway](https://ui.com/
 First, define your IP address, domain, and port list objects in UniFi Network under `**Settings > Networks > Network Lists**`.\
 Create a new list for each of the following, set the "Source" as `Dynamic`, and use the relevant URL below:
 
-**IPv4:**
+**IPv4:**\
 `https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-ipv4.txt`
 
-**IPv6:**
+**IPv6:**\
 `https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-ipv6.txt`
 
-**Domain:**
+**Domain:**\
 `https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-fqdn.txt`
 
-**Port:**
+**Port:**\
 There's not an option to make Port lists dynamic, so just add ports `443` and `30000-31000`
 
 ### Step 2: Zone-Based Firewall Rule Layout (`Internal → External`)
