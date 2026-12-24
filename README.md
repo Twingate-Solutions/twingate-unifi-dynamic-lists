@@ -41,13 +41,17 @@ To restrict Twingate outbound traffic on a [UniFi Cloud Gateway](https://ui.com/
 First, define your IP address, domain, and port list objects in UniFi Network under `**Settings > Networks > Network Lists**`.\
 Create a new list for each of the following, set the "Source" as `Dynamic`, and use the relevant URL below:
 
-**IPv4:** `https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-ipv4.txt`
+**IPv4:**
+`https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-ipv4.txt`
 
-**IPv6:** `https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-ipv6.txt`
+**IPv6:**
+`https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-ipv6.txt`
 
-**Domain:** `https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-fqdn.txt`
+**Domain:**
+`https://raw.githubusercontent.com/Twingate-Solutions/twingate-unifi-dynamic-lists/main/twingate-fqdn.txt`
 
-**Port:** There's not an option to make Port lists dynamic, so just add ports `443` and `30000-31000`
+**Port:**
+There's not an option to make Port lists dynamic, so just add ports `443` and `30000-31000`
 
 ### Step 2: Zone-Based Firewall Rule Layout (`Internal → External`)
 In **Settings > Security > Firewall** (or **Settings > Policy Table**), select the **`Internal → External`** zone pair in the Zone Matrix and order your custom policies top-to-bottom as follows:
